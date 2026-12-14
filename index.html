@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Shock Tube Calculator</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="css/app.css?v=10" rel="stylesheet">
+</head>
+<body>
+
+<div class="container">
+<h1>Shock Tube Calculator</h1>
+
+<nav class="page-nav" aria-label="Calculators">
+  <a href="#shock">Shock tube</a>
+  <a href="#interface">Shocked interface (RMI)</a>
+  <a href="#xt">x-t diagram</a>
+  <a href="#timing">Timing</a>
+  <a href="#boost">Boost tank</a>
+  <span class="unit-picker">
+    <label>Pressure <select id="unitPressure"></select></label>
+    <label>Temperature <select id="unitTemperature"></select></label>
+  </span>
+</nav>
+
+<!-- ============================ Shock tube ============================ -->
+<section class="tool" id="shock">
+<h2>Shock tube</h2>
+
+<div class="split">
+<div>
+<form id="shockForm" novalidate>
+  <fieldset class="choice">
+    <legend>Solve for</legend>
+    <label><input type="radio" name="mode" value="mach" checked> Driver pressure</label>
+    <label><input type="radio" name="mode" value="pressure"> Mach number</label>
+  </fieldset>
+
+  <div class="fields">
+    <label for="drivenGas">Driven gas</label>
+    <select id="drivenGas"></select>
+    <span class="unit"></span>
+    <div id="drivenMixture" class="mixture full" hidden></div>
+
+    <label for="mach" data-mode="mach" title="Incident shock speed divided by the driven gas sound speed">Shock Mach number</label>
+    <input id="mach" type="number" step="any" min="1" value="1.53" inputmode="decimal" data-mode="mach">
+    <span class="unit" data-mode="mach"></span>
+
+    <label for="p4input" data-mode="pressure" title="Absolute pressure at diaphragm rupture" hidden>Driver pressure</label>
+    <input id="p4input" type="number" step="any" data-quantity="pressure" data-si="800000" inputmode="decimal" data-mode="pressure" hidden>
+    <span class="unit" data-mode="pressure" data-unit="pressure" hidden></span>
+
+    <label for="pinit" title="Absolute pressure">Driven pressure</label>
+    <input id="pinit" type="number" step="any" data-quantity="pressure" data-si="101325" inputmode="decimal">
+    <span class="unit" data-unit="pressure"></span>
+
+    <label for="tinit">Driven temperature</label>
+    <input id="tinit" type="number" step="any" data-quantity="temperature" data-si="300" inputmode="decimal">
+    <span class="unit" data-unit="temperature"></span>
+
+    <label for="driverGas">Driver gas</label>
+    <select id="driverGas"></select>
+    <span class="unit"></span>
+    <div id="driverMixture" class="mixture full" hidden></div>
+
+    <label for="tid">Driver temperature</label>
+    <input id="tid" type="number" step="any" data-quantity="temperature" data-si="300" inputmode="decimal">
+    <span class="unit" data-unit="temperature"></span>
+
+    <label for="gasModel" title="Constant γ reproduces the original calculator. Variable γ uses NASA polynomial specific heats with frozen composition; liquids always use the stiffened-gas model.">Gas model</label>
+    <select id="gasModel">
+      <option value="constant" selected>Constant γ</option>
+      <option value="nasa">Variable γ (NASA)</option>
+    </select>
+    <span class="unit"></span>
+
+    <label for="arearatio" title="Driver cross-section divided by driven cross-section at the diaphragm. 1 is a constant-area tube; larger drivers need less pressure.">Driver/driven area ratio</label>
+    <input id="arearatio" type="number" step="any" min="1" value="1" inputmode="decimal">
+    <span class="unit"></span>
+
+    <label for="areafact" title="Empirical factor from the original calculator: divides the gauge value shown as approximate driver pressure. It does not affect the results table.">Empirical area factor</label>
+    <input id="areafact" type="number" step="any" min="0" value="1.35" inputmode="decimal">
+    <span class="unit"></span>
+  </div>
+
+  <div class="button-row">
+    <button type="submit">Calculate</button>
+    <button type="reset" class="secondary">Reset</button>
+    <button type="button" class="secondary" id="copyLinkBtn" title="Copy a link that restores these inputs, including custom gases">Copy link</button>
+  </div>
+</form>
+
+<details class="panel" id="gasLibrary">
+  <summary title="Add gases from the NASA database or define your own. Saved in this browser and available in every gas list.">More gases and liquids</summary>
+  <div class="inline-form">
+    <label title="About 1000 gases with NASA polynomial fits. Pick one to add it to every gas list.">Add from NASA database
+      <input type="search" id="nasaSearch" placeholder="Formula or name, e.g. C3H8" autocomplete="off"></label>
+  </div>
+  <div id="nasaResults" class="chip-list"></div>
+  <form id="gasForm" class="inline-form" novalidate>
+    <input type="hidden" id="gasFormId">
+    <label>Define a gas <input type="text" id="gasFormName" placeholder="Name" maxlength="40"></label>
+    <label>Equation of state
+      <select id="gasFormEos">
+        <option value="ideal">Ideal gas</option>
+        <option value="stiffened">Stiffened gas (liquid)</option>
+      </select>
+    </label>
+    <label>γ <input type="number" step="any" id="gasFormGamma" placeholder="e.g. 1.31"></label>
+    <label data-eos="ideal">Molecular weight (g/mol) <input type="number" step="any" id="gasFormMw" placeholder="e.g. 16.04"></label>
+    <label data-eos="stiffened" title="Stiffening pressure in p = (γ − 1)ρe − γp∞" hidden><span>p<sub>∞</sub> (MPa)</span> <input type="number" step="any" id="gasFormPinf" placeholder="e.g. 343"></label>
+    <label data-eos="stiffened" title="At 293.15 K and 1 atm" hidden>Density (kg/m³) <input type="number" step="any" id="gasFormRho" placeholder="e.g. 998.2"></label>
+    <button type="submit" id="gasFormSave">Add</button>
+    <button type="button" class="secondary" id="gasFormCancel" hidden>Cancel</button>
+  </form>
+  <div class="messages" id="gasMessages" role="status" aria-live="polite"></div>
+  <div id="gasList"></div>
+</details>
+</div>
+
+<div>
+<div class="messages" id="shockMessages" role="status" aria-live="polite"></div>
+
+<div id="shockOutput" aria-label="Shock tube results">
+<h3>Results</h3>
+<p class="stale-note">Inputs changed — recalculate.</p>
+<div class="results">
+<table class="results-table">
+  <thead>
+  <tr><th scope="col"></th><th scope="col">Unshocked</th><th scope="col">Shocked</th><th scope="col">Driver</th><th scope="col">Reshocked</th></tr>
+  </thead>
+  <tbody>
+  <tr><th scope="row">Pressure <span class="unit" data-unit="pressure"></span></th><td><output id="pdriv"></output></td><td><output id="pshocked"></output></td><td><output id="pfour"></output></td><td><output id="preflect"></output></td></tr>
+  <tr><th scope="row">Temperature <span class="unit" data-unit="temperature"></span></th><td><output id="tdriv"></output></td><td><output id="tshocked"></output></td><td><output id="tfour"></output></td><td><output id="treflect"></output></td></tr>
+  <tr><th scope="row">Density <span class="unit">kg/m³</span></th><td><output id="ddriv"></output></td><td><output id="dshocked"></output></td><td><output id="dfour"></output></td><td><output id="dreflect"></output></td></tr>
+  <tr><th scope="row">Sound speed <span class="unit">m/s</span></th><td><output id="adriv"></output></td><td><output id="ashocked"></output></td><td><output id="afour"></output></td><td><output id="areflect"></output></td></tr>
+  <tr><th scope="row">γ</th><td><output id="gdriv"></output></td><td><output id="gshocked"></output></td><td><output id="gfour"></output></td><td><output id="greflect"></output></td></tr>
+  <tr><th scope="row">Velocity <span class="unit">m/s</span></th><td>0</td><td><output id="ushocked"></output></td><td>0</td><td>0</td></tr>
+  </tbody>
+</table>
+
+<div class="notes">
+  <div class="fields compact">
+    <label for="outmach">Shock Mach number</label><output id="outmach"></output><span class="unit"></span>
+    <label for="wshocked">Incident shock speed</label><output id="wshocked"></output><span class="unit">m/s</span>
+    <label for="wreflect" title="Lab frame">Reflected shock speed</label><output id="wreflect"></output><span class="unit">m/s</span>
+    <label for="mreflect">Reflected shock Mach number</label><output id="mreflect"></output><span class="unit"></span>
+    <label for="pfourpsig" title="Gauge driver pressure divided by the empirical area factor">Approximate driver pressure</label><output id="pfourpsig"></output><span class="unit" data-unit="gauge"></span>
+    <label for="outtailor" title="Pressure the expanded driver gas reaches when the reflected shock stops it, divided by the reshocked pressure. 1 is a tailored interface; above 1 a shock returns to the end wall, below 1 an expansion does.">Tailoring ratio</label><output id="outtailor"></output><span class="unit"></span>
+    <label for="outtailormach" title="Incident Mach number at which the interface is tailored for these gases and temperatures">Tailored Mach number</label><output id="outtailormach"></output><span class="unit"></span>
+    <label for="outmw" id="outmwLabel">Driven gas molecular weight</label><output id="outmw"></output><span class="unit">g/mol</span>
+  </div>
+  <button type="button" class="secondary small" id="showEquationsBtn">View equations</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+
+<!-- ============================ Interface / RMI ============================ -->
+<details class="tool" id="interface">
+<summary>Shocked interface (RMI)</summary>
+
+<div class="split">
+<div>
+<form id="interfaceForm" novalidate>
+  <div class="fields">
+    <label for="interfaceHeavyGas" title="The material beyond the interface: the heavy gas in a light-to-heavy experiment">Downstream gas</label>
+    <select id="interfaceHeavyGas"></select>
+    <span class="unit"></span>
+    <div id="interfaceHeavyMixture" class="mixture full" hidden></div>
+
+    <label for="interfaceHeavyTemp" title="Pressure equals the driven pressure">Downstream temperature</label>
+    <input type="number" id="interfaceHeavyTemp" data-quantity="temperature" data-si="300" step="any" inputmode="decimal">
+    <span class="unit" data-unit="temperature"></span>
+
+    <label for="perturbWavelength">Perturbation wavelength λ</label>
+    <input type="number" id="perturbWavelength" value="10" min="0" step="any" inputmode="decimal">
+    <span class="unit">mm</span>
+
+    <label for="perturbAmplitude">Initial amplitude a₀</label>
+    <input type="number" id="perturbAmplitude" value="0.5" min="0" step="any" inputmode="decimal">
+    <span class="unit">mm</span>
+
+    <label for="rmiDownstreamDist" title="Distance downstream of the initial interface position">Diagnostic distance</label>
+    <input type="number" id="rmiDownstreamDist" value="200" min="0" step="any" inputmode="decimal">
+    <span class="unit">mm</span>
+  </div>
+  <div class="button-row"><button type="submit">Calculate</button></div>
+</form>
+
+<div class="messages" id="interfaceMessages" role="status" aria-live="polite"></div>
+</div>
+
+<div id="interfaceResults" hidden>
+  <h3>Results</h3>
+  <div class="fields compact">
+    <label for="interfaceVelocity">Interface velocity</label><output id="interfaceVelocity"></output><span class="unit">m/s</span>
+    <label for="interfacePressure">Interface pressure</label><output id="interfacePressure"></output><span class="unit" data-unit="pressure"></span>
+    <label for="atwoodNumber" title="From post-wave densities">Atwood number</label><output id="atwoodNumber"></output><span class="unit"></span>
+    <label for="waveConfigLeft" title="Travels back into the driven gas">Reflected wave</label><output id="waveConfigLeft"></output><span class="unit"></span>
+    <label for="waveConfigRight" title="Travels into the downstream gas">Transmitted wave</label><output id="waveConfigRight"></output><span class="unit"></span>
+  </div>
+  <table class="results-table">
+    <thead>
+    <tr><th scope="col"></th><th scope="col" title="Behind the reflected wave">Driven gas</th><th scope="col" title="Behind the transmitted wave">Downstream gas</th></tr>
+    </thead>
+    <tbody>
+    <tr><th scope="row">Pressure <span class="unit" data-unit="pressure"></span></th><td><output id="lightGasPressure"></output></td><td><output id="heavyGasPressure"></output></td></tr>
+    <tr><th scope="row">Temperature <span class="unit" data-unit="temperature"></span></th><td><output id="lightGasTemp"></output></td><td><output id="heavyGasTemp"></output></td></tr>
+    <tr><th scope="row">Density <span class="unit">kg/m³</span></th><td><output id="lightGasDensity"></output></td><td><output id="heavyGasDensity"></output></td></tr>
+    <tr><th scope="row">Sound speed <span class="unit">m/s</span></th><td><output id="lightGasSound"></output></td><td><output id="heavyGasSound"></output></td></tr>
+    </tbody>
+  </table>
+
+  <dl class="stats panel">
+    <div><dt>Wavenumber k</dt><dd><span id="rmiWavenumber"></span> rad/m</dd></div>
+    <div><dt>ka₀</dt><dd id="rmiKa0"></dd></div>
+    <div><dt>Initial growth rate</dt><dd><span id="rmiGrowthRate"></span> m/s</dd></div>
+    <div><dt>Doubling time</dt><dd><span id="rmiDoublingTime"></span> ms</dd></div>
+    <div><dt>Arrival time</dt><dd><span id="rmiTimeAtLocation"></span> ms</dd></div>
+    <div><dt title="Richtmyer impulsive model, at arrival">Linear amplitude</dt><dd><span id="rmiAmplitudeLinear"></span> mm</dd></div>
+    <div><dt title="Dimonte–Ramaprabhu model, at arrival">Nonlinear amplitude</dt><dd><span id="rmiAmplitudeNonlinear"></span> mm</dd></div>
+  </dl>
+  <canvas id="rmiGrowthCanvas" class="plot" role="img" aria-label="Perturbation amplitude versus time"></canvas>
+  <p class="legend">
+    <span><i style="background:#0066cc"></i>Linear</span>
+    <span><i style="background:#1e7e34"></i>Nonlinear</span>
+  </p>
+</div>
+</div>
+</details>
+
+<!-- ============================ X-T diagram ============================ -->
+<details class="tool" id="xt">
+<summary>x-t diagram</summary>
+
+<div id="xtSlabList" title="Listed from the driver end wall to the driven end wall"></div>
+<div class="button-row">
+  <button type="button" class="secondary small" id="xtAddSlabBtn">Add slab</button>
+  <button type="button" class="secondary small" id="xtImportBtn" title="Set slabs 1 and 2 to the driver and driven states of the shock tube calculation">Import from shock tube</button>
+</div>
+
+<div class="inline-form" id="xtSettings">
+  <label>Time (ms) <input type="number" id="xtSimTime" value="20" min="0" step="any" inputmode="decimal"></label>
+  <label title="50 to 5000. Run time grows with the square of this.">Grid cells <input type="number" id="xtGridPoints" value="500" min="50" max="5000" step="50" inputmode="numeric"></label>
+  <label title="Time between stored frames; also the probe sampling interval">Snapshot (ms) <input type="number" id="xtSnapshotInterval" value="0.1" min="0" step="any" inputmode="decimal"></label>
+  <label title="Optional. Distances from the driver end wall, separated by commas or spaces.">Probes (m) <input type="text" id="xtProbes" value="" placeholder="e.g. 4.5 8.9" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label title="Variable γ uses NASA polynomial specific heats with frozen composition; liquids keep the stiffened-gas model. About 1.5 times slower.">Gas model
+    <select id="xtGasModel">
+      <option value="constant" selected>Constant γ</option>
+      <option value="nasa">Variable γ</option>
+    </select>
+  </label>
+  <label title="Second order (MUSCL, minmod limiter) resolves shocks and interfaces in about half as many cells.">Accuracy
+    <select id="xtOrder">
+      <option value="2" selected>2nd order</option>
+      <option value="1">1st order</option>
+    </select>
+  </label>
+  <label title="Hancock needs one flux evaluation per step and is about four times faster than the Runge–Kutta schemes at the same accuracy.">Integrator
+    <select id="xtIntegrator">
+      <option value="Hancock" selected>Hancock</option>
+      <option value="SSP">SSP-RK3</option>
+      <option value="RK2">RK2</option>
+    </select>
+  </label>
+  <label title="0.8 suits Hancock and SSP-RK3; use 0.4 with RK2">CFL <input type="number" id="xtCflNumber" value="0.8" min="0.05" max="0.9" step="0.05" inputmode="decimal"></label>
+  <label id="xtInterfaceMethodLabel">Interfaces
+    <select id="xtInterfaceMethod">
+      <option value="mixed" selected>Mixed cell</option>
+      <option value="sharp">Sharp</option>
+    </select>
+  </label>
+  <button type="button" id="xtRunBtn">Run</button>
+  <button type="button" class="secondary" id="xtClearBtn">Clear</button>
+</div>
+
+<div class="progress" id="xtProgressContainer" hidden><div id="xtProgressFill">0%</div></div>
+<div class="messages" id="xtMessageContainer" role="status" aria-live="polite"></div>
+
+<div id="xtCanvasContainer" hidden>
+  <div class="plot-controls">
+    <label>Field
+      <select id="xtField">
+        <option value="p" selected>Pressure</option>
+        <option value="rho">Density</option>
+        <option value="T">Temperature</option>
+        <option value="u">Velocity</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="xtLogScale"> Log scale</label>
+  </div>
+  <canvas id="xtCanvas" class="plot" role="img" aria-label="x-t diagram: white lines are material interfaces, dashed lines are probes" title="White lines: material interfaces. Dashed lines: probes."></canvas>
+
+  <div id="xtProbeContainer" hidden>
+    <canvas id="xtProbeCanvas" class="plot" role="img" aria-label="Field history at each probe"></canvas>
+  </div>
+
+  <dl class="stats panel" id="xtStatsContent"></dl>
+
+  <div class="button-row">
+    <button type="button" class="secondary" data-export="png">Image (PNG)</button>
+    <button type="button" class="secondary" data-export="csv">x-t data (CSV)</button>
+    <button type="button" class="secondary" data-export="tracers">Interface paths (CSV)</button>
+    <button type="button" class="secondary" data-export="probes" id="xtProbeExportBtn" hidden>Probe traces (CSV)</button>
+    <button type="button" class="secondary" data-export="hdf5">Full data (HDF5)</button>
+    <button type="button" class="secondary" data-export="json">Full data (JSON)</button>
+  </div>
+</div>
+</details>
+
+<!-- ============================ Timing ============================ -->
+<div class="pair">
+<section class="tool" id="timing">
+<h2>Timing</h2>
+
+<form id="timingForm" novalidate>
+  <div class="fields">
+    <label for="xwave" title="Distance between the two pressure transducers">Transducer spacing</label>
+    <input id="xwave" type="number" step="any" min="0" value="0.654" inputmode="decimal"><span class="unit">m</span>
+
+    <label for="twave" title="Time for the shock to pass between the two transducers">Shock transit time</label>
+    <input id="twave" type="number" step="any" min="0" inputmode="decimal"><span class="unit">ms</span>
+
+    <label for="xtrig" title="Distance from the trigger transducer to the window centerline">Trigger to window</label>
+    <input id="xtrig" type="number" step="any" min="0" value="0.859" inputmode="decimal"><span class="unit">m</span>
+
+    <label for="xint" title="Distance from the trigger transducer to the interface">Trigger to interface</label>
+    <input id="xint" type="number" step="any" min="0" value="0.4" inputmode="decimal"><span class="unit">m</span>
+  </div>
+  <div class="button-row">
+    <button type="submit">Calculate</button>
+    <button type="reset" class="secondary">Reset</button>
+  </div>
+</form>
+<div class="messages" id="timingMessages" role="status" aria-live="polite"></div>
+<div class="fields compact">
+  <label for="wactual">Shock speed</label><output id="wactual"></output><span class="unit">m/s</span>
+  <label for="mactual" title="Uses the unshocked sound speed from the shock tube calculation">Mach number</label><output id="mactual"></output><span class="unit"></span>
+  <label for="tdelayshock" title="Time after trigger until the shock reaches the window">Shock delay</label><output id="tdelayshock"></output><span class="unit">ms</span>
+  <label for="tdelaymembrane" title="Time after trigger until the interface reaches the window; uses the post-shock gas velocity from the shock tube calculation">Interface delay</label><output id="tdelaymembrane"></output><span class="unit">ms</span>
+</div>
+</section>
+
+<!-- ============================ Boost tank ============================ -->
+<section class="tool" id="boost">
+<h2>Boost tank</h2>
+
+<form id="boostForm" novalidate>
+  <div class="fields">
+    <label for="drivervol">Driver volume</label>
+    <input id="drivervol" type="number" step="any" min="0" value="0.2862" inputmode="decimal"><span class="unit">m³</span>
+
+    <label for="boostvol">Boost tank volume</label>
+    <input id="boostvol" type="number" step="any" min="0" value="0.0538" inputmode="decimal"><span class="unit">m³</span>
+
+    <label for="prupture">Rupture pressure</label>
+    <input id="prupture" type="number" step="any" data-quantity="gauge" inputmode="decimal"><span class="unit" data-unit="gauge"></span>
+
+    <label for="percless" title="Percent below the rupture pressure">Pre-boost margin</label>
+    <input id="percless" type="number" step="any" min="0" value="5" inputmode="decimal"><span class="unit">%</span>
+
+    <label for="percmore" title="Percent above the rupture pressure">Post-boost margin</label>
+    <input id="percmore" type="number" step="any" min="0" value="20" inputmode="decimal"><span class="unit">%</span>
+  </div>
+  <div class="button-row">
+    <button type="submit">Calculate</button>
+    <button type="reset" class="secondary">Reset</button>
+  </div>
+</form>
+<div class="messages" id="boostMessages" role="status" aria-live="polite"></div>
+<div class="fields compact">
+  <label for="ppreboost">Pre-boost driver pressure</label><output id="ppreboost"></output><span class="unit" data-unit="gauge"></span>
+  <label for="ppostboost">Post-boost driver pressure</label><output id="ppostboost"></output><span class="unit" data-unit="gauge"></span>
+  <label for="pboosttank" title="Isothermal ideal-gas estimate; independent of the gas">Boost tank pressure</label><output id="pboosttank"></output><span class="unit" data-unit="gauge"></span>
+</div>
+</section>
+</div>
+
+</div>
+
+<footer>
+Last updated Nov. 24, 2026 by Alex Ames;
+<a href="https://silver.neep.wisc.edu/~shock/tools/gdcalc.html">original calculator</a> by Jason Oakley.
+Submit issues &amp; feature requests on
+<a href="https://github.com/stillyslalom/STCalc" target="_blank" rel="noopener">GitHub</a>.
+</footer>
+
+<!-- Equations modal -->
+<div id="equationsModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="equationsTitle">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2 id="equationsTitle">Gasdynamic Equations for a Shock Wave</h2>
+      <button type="button" class="close" id="closeEquationsBtn" aria-label="Close">&times;</button>
+    </div>
+
+    <div class="equation-section">
+      <h3>List of Variables</h3>
+      <p>
+        \(a \equiv \text{speed of sound}\)<br>
+        \(M \equiv \text{Mach number}\)<br>
+        \(p \equiv \text{pressure}\)<br>
+        \(T \equiv \text{temperature}\)<br>
+        \(u_2 \equiv \text{particle velocity}\)<br>
+        \(W \equiv \text{speed of wave}\)<br>
+        \(\gamma \equiv \text{specific heat ratio}\)<br>
+        \(\rho \equiv \text{density}\)
+      </p>
+    </div>
+
+    <div class="equation-section">
+      <h3>Basic Relationships</h3>
+      <p>$$M \equiv \frac{W}{a}$$</p>
+    </div>
+
+    <div class="equation-section">
+      <h3>Jump Relations Across Shock (State 2 - Shocked)</h3>
+      
+      <p><strong>Pressure Ratio:</strong></p>
+      <p>$$\frac{p_2}{p_1} = 1 + \frac{2\gamma}{\gamma+1}\left(M^2-1\right)$$</p>
+      
+      <p><strong>Temperature Ratio:</strong></p>
+      <p>$$\frac{T_2}{T_1} = \frac{p_2}{p_1}\left(\frac{\frac{\gamma+1}{\gamma-1}+\frac{p_2}{p_1}}{1+\frac{\gamma+1}{\gamma-1}\left[\frac{p_2}{p_1}\right]}\right)$$</p>
+      
+      <p><strong>Density Ratio:</strong></p>
+      <p>$$\frac{\rho_2}{\rho_1} = \frac{1+\frac{\gamma+1}{\gamma-1}\left(\frac{p_2}{p_1}\right)}{\frac{\gamma+1}{\gamma-1}+\frac{p_2}{p_1}}$$</p>
+      
+      <p><strong>Particle Velocity:</strong></p>
+      <p>$$u_2 = \frac{a_1}{\gamma}\left(\frac{p_2}{p_1}-1\right)\left(\frac{\frac{2\gamma}{\gamma+1}}{\frac{p_2}{p_1}+\frac{\gamma-1}{\gamma+1}}\right)^{1/2}$$</p>
+    </div>
+
+    <div class="equation-section">
+      <h3>Reflected Wave Properties (State 5)</h3>
+      
+      <p><strong>Pressure Ratio:</strong></p>
+      <p>$$\frac{p_5}{p_2} = \frac{(3\gamma-1)\frac{p_2}{p_1}-(\gamma-1)}{(\gamma-1)\frac{p_2}{p_1}+(\gamma+1)}$$</p>
+      
+      <p><strong>Temperature Ratio:</strong></p>
+      <p>$$\frac{T_5}{T_2} = \frac{p_5}{p_2}\left(\frac{\frac{\gamma+1}{\gamma-1}+\frac{p_5}{p_2}}{1+\frac{\gamma+1}{\gamma-1}\left[\frac{p_5}{p_2}\right]}\right)$$</p>
+      
+      <p><strong>Density Ratio:</strong></p>
+      <p>$$\frac{\rho_5}{\rho_2} = \frac{1+\frac{\gamma+1}{\gamma-1}\left(\frac{p_5}{p_2}\right)}{\frac{\gamma+1}{\gamma-1}+\frac{p_5}{p_2}}$$</p>
+      
+      <p><strong>Reflected Wave Speed and Mach Number:</strong></p>
+      <p>$$W_R = \frac{\rho_2 u_2}{\rho_5-\rho_2}$$</p>
+      <p>$$M_R = \frac{W_R+u_2}{a_2}$$</p>
+    </div>
+
+    <div class="equation-section">
+      <h3>Driver Section Properties (State 4)</h3>
+      <p>$$\frac{p_4}{p_1} = \frac{p_2}{p_1}\left(1-\frac{(\gamma_4-1)(a_1/a_4)(p_2/p_1-1)}{\sqrt{2\gamma_1\left[2\gamma_1+(\gamma_1+1)(p_2/p_1-1)\right]}}\right)^{-2\gamma_4/(\gamma_4-1)}$$</p>
+    </div>
+
+    <div class="equation-section">
+      <h3>Liquids (Stiffened Gas)</h3>
+      <p>For a stiffened gas, \(p = (\gamma-1)\rho e - \gamma p_\infty\) and \(a^2 = \gamma (p + p_\infty)/\rho\).
+      Every relation above holds with each pressure \(p\) replaced by \(p + p_\infty\).</p>
+    </div>
+
+    <div class="equation-section">
+      <h3>Variable \(\gamma\)</h3>
+      <p>With the variable-\(\gamma\) gas model the gas is still ideal, \(p = \rho R T\), but \(c_p(T)\) comes from NASA polynomial fits
+      and the composition is frozen. The shock states then solve the conservation laws directly,
+      $$\rho_1 W = \rho_2 (W - u_2), \qquad p_1 + \rho_1 W^2 = p_2 + \rho_2 (W - u_2)^2, \qquad h(T_1) + \tfrac{1}{2} W^2 = h(T_2) + \tfrac{1}{2} (W - u_2)^2,$$
+      and the driver expansion integrates \(du = -c_p\,dT / a\) along an isentrope.</p>
+    </div>
+
+    <div class="equation-note">
+      <strong>Reference:</strong> Equations taken from <em>Modern Compressible Flow with Historical Perspective</em>, Anderson, 2nd ed.
+    </div>
+  </div>
+</div>
+
+<!-- Bump ?v= on every file when releasing, so browsers never mix cached and new scripts -->
+<script src="js/nasa9-data.js?v=10"></script>
+<script src="js/thermo.js?v=10"></script>
+<script src="js/gas-data.js?v=10"></script>
+<script src="js/shock-calc.js?v=10"></script>
+<script src="js/riemann-solver.js?v=10"></script>
+<script src="js/rmi-growth.js?v=10"></script>
+<script src="js/time-integrators.js?v=10"></script>
+<script src="js/euler-solver.js?v=10"></script>
+<script src="js/xt-analysis.js?v=10"></script>
+<script src="js/xt-visualization.js?v=10"></script>
+<script src="js/ui-common.js?v=10"></script>
+<script src="js/app-main.js?v=10"></script>
+<script src="js/app-rmi.js?v=10"></script>
+<script src="js/app-xt.js?v=10"></script>
+<script src="js/xt-export.js?v=10"></script>
+
+</body>
+</html>
